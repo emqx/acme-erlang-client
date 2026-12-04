@@ -1,3 +1,11 @@
+# 2.0.6
+
+- Update the `idna` dependency from 6.1.1 to 8.0.0. `idna` 8.0.0 no
+  longer depends on `unicode_util_compat`. `idna:to_ascii/1` and
+  `idna:to_unicode/1` give the same results for the domains in the test
+  suite, and `t_idna_domains` still issues a certificate for
+  internationalised domain names.
+
 # 2.0.4
 
 - Bump the default HTTP `timeout` and `connect_timeout` for ACME
