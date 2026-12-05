@@ -88,12 +88,10 @@ resolve_opts(Opts) ->
     end.
 
 resolve_trust_store(SSLOpts) ->
-    HasTrust =
-        proplists:is_defined(cacerts, SSLOpts) orelse proplists:is_defined(cacertfile, SSLOpts),
-    case HasTrust orelse proplists:get_value(verify, SSLOpts) =:= verify_none of
-        true ->
-            {ok, SSLOpts};
+    case is_trust_store_needed(SSLOpts) andalso not is_trust_store_provided(SSLOpts) of
         false ->
+            {ok, SSLOpts};
+        true ->
             try public_key:cacerts_get() of
                 [_ | _] = CAs -> {ok, [{cacerts, CAs} | SSLOpts]};
                 [] -> {error, #{cause => no_trust_store}}
@@ -101,6 +99,12 @@ resolve_trust_store(SSLOpts) ->
                 _:_ -> {error, #{cause => no_trust_store}}
             end
     end.
+
+is_trust_store_needed(SSLOpts) ->
+    proplists:get_value(verify, SSLOpts) =/= verify_none.
+
+is_trust_store_provided(SSLOpts) ->
+    proplists:is_defined(cacerts, SSLOpts) orelse proplists:is_defined(cacertfile, SSLOpts).
 
 -doc """
 Send a GET request to the given URL.
