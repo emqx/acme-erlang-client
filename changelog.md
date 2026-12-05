@@ -1,4 +1,4 @@
-# Unreleased
+# 2.0.7
 
 - Verify HTTPS servers with the system trust store by default.
 - Apply per-request HTTP options throughout issuance.
