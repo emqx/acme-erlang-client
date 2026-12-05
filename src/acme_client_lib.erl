@@ -158,24 +158,23 @@ validate_cert_chain([Cert | _] = Certs, DerCerts, PrivKey, CaCerts) ->
         false ->
             {bad_cert, key_mismatch};
         true ->
-            Last = lists:last(Certs),
-            case find_issuer_cert(Last, CaCerts) of
-                {ok, CaCert} ->
-                    case
-                        public_key:pkix_path_validation(
-                            CaCert, lists:reverse(DerCerts), []
-                        )
-                    of
-                        {ok, _} -> valid;
-                        {error, {bad_cert, _} = Reason} -> Reason
-                    end;
-                error ->
-                    case public_key:pkix_is_self_signed(Last) of
-                        true ->
-                            {bad_cert, selfsigned_peer};
-                        false ->
-                            {bad_cert, unknown_ca}
-                    end
+            validate_cert_path(Certs, DerCerts, CaCerts)
+    end.
+
+validate_cert_path(_Certs, _DerCerts, []) ->
+    valid;
+validate_cert_path(Certs, DerCerts, CaCerts) ->
+    Last = lists:last(Certs),
+    case find_issuer_cert(Last, CaCerts) of
+        {ok, CaCert} ->
+            case public_key:pkix_path_validation(CaCert, lists:reverse(DerCerts), []) of
+                {ok, _} -> valid;
+                {error, {bad_cert, _} = Reason} -> Reason
+            end;
+        error ->
+            case public_key:pkix_is_self_signed(Last) of
+                true -> {bad_cert, selfsigned_peer};
+                false -> {bad_cert, unknown_ca}
             end
     end.
 

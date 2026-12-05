@@ -436,7 +436,9 @@ t_output_dir(Config) ->
     ok.
 
 run(Request) ->
-    acme_client_issuance:run(Request, 5000).
+    %% Pebble uses a private HTTPS certificate in this test environment.
+    HttpOpts = maps:merge(#{ssl => [{verify, verify_none}]}, maps:get(httpc_opts, Request, #{})),
+    acme_client_issuance:run(Request#{httpc_opts => HttpOpts}, 5000).
 
 t_dns01_one_domain({init, Config}) ->
     Config;

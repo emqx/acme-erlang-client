@@ -1,3 +1,12 @@
+# 2.0.7
+
+- Verify HTTPS servers with the system trust store by default.
+- Authenticate a new TLS connection for each ACME request so changes to trust take effect.
+- Apply per-request HTTP options throughout issuance, including `cacertfile`.
+- Return `no_trust_store` when the default CA store is unavailable.
+- Require HTTPS for ACME endpoints.
+- Check the issued certificate key with or without explicit chain trust anchors.
+
 # 2.0.6
 
 - Update the `idna` dependency from 6.1.1 to 8.0.0. `idna` 8.0.0 no
