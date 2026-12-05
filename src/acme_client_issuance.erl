@@ -202,7 +202,8 @@ The request is a map with the following keys:
 - `acc_key_pass`: The password for the account key file, or `undefined` if the key is not encrypted.
   The password can be wrapped in an anonymous function, which will be called when the key is read.
 - `ca_certs`: A list of CA certificates to validate the issued certificate.
-  It either a list of `#'OTPCertificate'{}` records, or `file://{path}` to the PEM files.
+  The certificate key is always checked, including when this list is empty.
+  It is either a list of `#'OTPCertificate'{}` records, or `file://{path}` to the PEM files.
 - `output_dir`: Optional, the directory to save the certificate files.
 
 The function returns a map with the following keys:
@@ -278,6 +279,7 @@ make_data(DirURL, Domains, Request) ->
             contact => check_contact(maps:get(contact, Request, [])),
             cert_type => maps:get(cert_type, Request, ec),
             ca_certs => ensure_ca_certs(maps:get(ca_certs, Request, [])),
+            httpc_opts => maps:get(httpc_opts, Request, #{}),
             challenge_type => maps:get(challenge_type, Request, <<"http-01">>),
             acc_key => ensure_priv_key(CertType, maps:get(acc_key, Request, undefined), AccKeyPass),
             cert_key => fun() -> CertKey end,
@@ -1148,18 +1150,11 @@ decode_der(DER) ->
 
 validate_chain(Chain, CertKey, CaCerts) ->
     {Certs, DERs} = acme_client_lib:sort_cert_chain(Chain),
-    case CaCerts =:= [] of
-        true ->
-            %% trust the server
+    case acme_client_lib:validate_cert_chain(Certs, DERs, CertKey, CaCerts) of
+        valid ->
             {ok, Certs};
-        false ->
-            %% ensure the chain is issued by trusted CA
-            case acme_client_lib:validate_cert_chain(Certs, DERs, CertKey, CaCerts) of
-                valid ->
-                    {ok, Certs};
-                {bad_cert, Reason} ->
-                    {error, #{cause => Reason}}
-            end
+        {bad_cert, Reason} ->
+            {error, #{cause => Reason}}
     end.
 
 %% Decode PEM file into a list of DER format certs.

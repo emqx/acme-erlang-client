@@ -1,3 +1,9 @@
+# Unreleased
+
+- Verify HTTPS servers with the system trust store by default.
+- Apply per-request HTTP options throughout issuance.
+- Check the issued certificate key with or without explicit chain trust anchors.
+
 # 2.0.6
 
 - Update the `idna` dependency from 6.1.1 to 8.0.0. `idna` 8.0.0 no

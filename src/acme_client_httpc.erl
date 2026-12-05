@@ -54,8 +54,7 @@ HTTP client for ACME client to contact ACME servers.
 -define(DEFAULT_OPTS, #{
     timeout => timer:seconds(30),
     connect_timeout => timer:seconds(30),
-    autoredirect => true,
-    ssl => [{verify, verify_none}]
+    autoredirect => true
 }).
 
 start() ->
@@ -102,4 +101,9 @@ post(URL, Body, HttpOpts, ReqOpts) ->
     ).
 
 http_opts(Opts) ->
-    maps:to_list(maps:without([ipfamily], maps:merge(?DEFAULT_OPTS, Opts))).
+    SSLOpts =
+        case maps:find(ssl, Opts) of
+            {ok, Custom} -> Custom;
+            error -> httpc:ssl_verify_host_options(true)
+        end,
+    maps:to_list(maps:without([ipfamily], maps:merge(?DEFAULT_OPTS, Opts#{ssl => SSLOpts}))).

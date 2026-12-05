@@ -66,9 +66,10 @@ Request = #{
     acc_key => AccountKey,
     %% Optional account key password
     acc_key_pass => undefined, % | fun() -> AccountKeyPassword end,
+    %% HTTPS verifies the server using the system trust store by default.
     %% Optional HTTP client options
     httpc_opts => #{
-        ssl => [{verify, verify_none}],
+        ssl => [{verify, verify_peer}, {cacerts, public_key:cacerts_get()}],
         ipfamily => inet % default is inet6fb4
     },
     %% Optional output directory for certificate files
