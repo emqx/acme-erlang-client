@@ -67,9 +67,12 @@ Request = #{
     %% Optional account key password
     acc_key_pass => undefined, % | fun() -> AccountKeyPassword end,
     %% HTTPS verifies the server using the system trust store by default.
+    %% For a private CA, use ssl => [{cacertfile, "/path/to/ca.pem"}].
+    %% Peer verification and HTTPS wildcard hostname matching remain enabled.
+    %% ACME URLs must use HTTPS. Redirects are not followed.
     %% Optional HTTP client options
     httpc_opts => #{
-        ssl => [{verify, verify_peer}, {cacerts, public_key:cacerts_get()}],
+        ssl => httpc:ssl_verify_host_options(true),
         ipfamily => inet % default is inet6fb4
     },
     %% Optional output directory for certificate files

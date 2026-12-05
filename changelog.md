@@ -1,7 +1,9 @@
 # 2.0.7
 
 - Verify HTTPS servers with the system trust store by default.
-- Apply per-request HTTP options throughout issuance.
+- Apply per-request HTTP options throughout issuance, including `cacertfile`.
+- Return `no_trust_store` when the default CA store is unavailable.
+- Require HTTPS for ACME endpoints.
 - Check the issued certificate key with or without explicit chain trust anchors.
 
 # 2.0.6

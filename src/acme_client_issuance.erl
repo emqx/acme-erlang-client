@@ -185,7 +185,7 @@ check_cert_type(CertType) ->
 Starts the ACME issuance process.
 
 The request is a map with the following keys:
-- `dir_url`: The URL of the ACME directory.
+- `dir_url`: The HTTPS URL of the ACME directory.
 - `domains`: A list of domains to issue the certificate for.
 - `contact`: A list of contact email addresses.
 - `cert_type`: The type of certificate to issue, either `ec` or `rsa`.
@@ -194,9 +194,9 @@ The request is a map with the following keys:
   The function is called with a list of challenges, and returns `ok`.
 - `httpc_opts`: Per-request `httpc` options merged on top of the defaults
   in `acme_client_httpc`. Common overrides are `timeout` and
-  `connect_timeout` (defaults: 30s each); `ssl` to supply CA certs;
+  `connect_timeout` (defaults: 30s each); `ssl` to supply `cacerts` or `cacertfile`;
   `ipfamily` to force `inet`/`inet6`. Useful when the CA's `finalize`
-  endpoint is slow under load.
+  endpoint is slow under load. Redirects are not followed.
 - `poll_interval`: The interval to poll the order status.
 - `acc_key`: The `file://{path}` to the account key file, or term of type `public_key:private_key()`.
 - `acc_key_pass`: The password for the account key file, or `undefined` if the key is not encrypted.
@@ -237,6 +237,12 @@ run(#{dir_url := DirURL, domains := Domains} = Request, Timeout) ->
     end.
 
 do_run(Data, Timeout) ->
+    maybe
+        {ok, Opts} ?= acme_client_httpc:resolve_opts(maps:get(httpc_opts, Data)),
+        start_issuance(Data#{httpc_opts => Opts}, Timeout)
+    end.
+
+start_issuance(Data, Timeout) ->
     {ok, {Pid, Ref}} = gen_statem:start_monitor(?MODULE, Data, []),
     _ = erlang:send(Pid, {start, Ref}),
     Return =
@@ -817,7 +823,9 @@ find_location(Hdrs, Data) ->
 check_url(S) ->
     try
         L = unicode:characters_to_list(S),
-        [_ | _] = L
+        #{scheme := Scheme, host := [_ | _]} = uri_string:parse(L),
+        "https" = string:lowercase(Scheme),
+        L
     catch
         _:_ ->
             erlang:throw(bad_url)
@@ -851,14 +859,24 @@ reset_request_id(Data) ->
     Data#{request_id => undefined}.
 
 http_get(URL, Data) ->
-    Opts = maps:get(httpc_opts, Data, #{}),
-    return_httpc(acme_client_httpc:get(URL, Opts), Data).
+    http_request(get, URL, undefined, Data).
 
-http_post(URL, Body, Data) when is_binary(URL) ->
-    http_post(str(URL), Body, Data);
 http_post(URL, Body, Data) ->
-    Opts = maps:get(httpc_opts, Data, #{}),
-    return_httpc(acme_client_httpc:post(URL, Body, Opts), Data).
+    http_request(post, URL, Body, Data).
+
+http_request(Method, URL0, Body, Data) ->
+    try check_url(URL0) of
+        URL ->
+            Opts = maps:get(httpc_opts, Data),
+            Result =
+                case Method of
+                    get -> acme_client_httpc:get(URL, Opts);
+                    post -> acme_client_httpc:post(URL, Body, Opts)
+                end,
+            return_httpc(Result, Data)
+    catch
+        throw:bad_url -> ?NEXT_ABORT(Data, #{cause => bad_url})
+    end.
 
 return_httpc({ok, RequestId}, Data) ->
     {keep_state, set_request_id(RequestId, Data)};

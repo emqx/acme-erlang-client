@@ -20,7 +20,7 @@
 HTTP client for ACME client to contact ACME servers.
 """.
 
--export([start/0, init/1]).
+-export([start/0, init/1, resolve_opts/1]).
 -export([get/2, post/3, post/4]).
 
 -export_type([opts/0]).
@@ -29,6 +29,7 @@ HTTP client for ACME client to contact ACME servers.
 -type opts() :: #{
     timeout => timeout(),
     connect_timeout => timeout(),
+    autoredirect => false,
     ssl => [ssl:tls_option()],
     ipfamily => inet | inet6 | inet6fb4
 }.
@@ -49,12 +50,12 @@ HTTP client for ACME client to contact ACME servers.
 %% under a second. 30s gives more headroom without giving up fail-fast
 %% behaviour on genuinely stuck requests. Callers can override per
 %% request by passing a `httpc_opts` map (with `timeout` and/or
-%% `connect_timeout` keys) in the issuance request — `http_opts/1`
+%% `connect_timeout` keys) in the issuance request — `resolve_opts/1`
 %% merges the override on top of these defaults.
 -define(DEFAULT_OPTS, #{
     timeout => timer:seconds(30),
     connect_timeout => timer:seconds(30),
-    autoredirect => true
+    autoredirect => false
 }).
 
 start() ->
@@ -67,6 +68,41 @@ init(Opts0) ->
     ok.
 
 -doc """
+Resolve HTTPS trust anchors and hostname verification options before sending requests.
+Explicit `cacerts` and `cacertfile` options take precedence over the system store.
+""".
+-spec resolve_opts(opts()) -> {ok, opts()} | {error, #{cause := no_trust_store}}.
+resolve_opts(Opts) ->
+    Custom = maps:get(ssl, Opts, []),
+    Defaults = [
+        {verify, verify_peer},
+        {customize_hostname_check, [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]}
+    ],
+    SSLOpts =
+        Custom ++ [Opt || {Name, _} = Opt <- Defaults, not proplists:is_defined(Name, Custom)],
+    case resolve_trust_store(SSLOpts) of
+        {ok, Resolved} ->
+            {ok, maps:merge(?DEFAULT_OPTS, Opts#{ssl => Resolved, autoredirect => false})};
+        {error, _} = Error ->
+            Error
+    end.
+
+resolve_trust_store(SSLOpts) ->
+    HasTrust =
+        proplists:is_defined(cacerts, SSLOpts) orelse proplists:is_defined(cacertfile, SSLOpts),
+    case HasTrust orelse proplists:get_value(verify, SSLOpts) =:= verify_none of
+        true ->
+            {ok, SSLOpts};
+        false ->
+            try public_key:cacerts_get() of
+                [_ | _] = CAs -> {ok, [{cacerts, CAs} | SSLOpts]};
+                [] -> {error, #{cause => no_trust_store}}
+            catch
+                _:_ -> {error, #{cause => no_trust_store}}
+            end
+    end.
+
+-doc """
 Send a GET request to the given URL.
 Returns a reference to the request.
 The caller should expect a message with the response in the format of
@@ -74,9 +110,12 @@ The caller should expect a message with the response in the format of
 """.
 -spec get(URL :: string(), Opts0 :: opts()) -> {ok, term()} | {error, term()}.
 get(URL, Opts0) ->
-    HttpOpts = http_opts(Opts0),
-    ReqOpts = [{body_format, binary}, {sync, false}],
-    httpc:request(get, {URL, [?USER_AGENT_HEADER]}, HttpOpts, ReqOpts, ?PROFILE).
+    maybe
+        {ok, Opts} ?= resolve_opts(Opts0),
+        HttpOpts = http_opts(Opts),
+        ReqOpts = [{body_format, binary}, {sync, false}],
+        httpc:request(get, {URL, [?USER_AGENT_HEADER]}, HttpOpts, ReqOpts, ?PROFILE)
+    end.
 
 -doc """
 Send a POST request to the given URL.
@@ -86,9 +125,12 @@ The caller should expect a message with the response in the format of
 """.
 -spec post(URL :: string(), Body :: binary(), Opts0 :: opts()) -> {ok, term()} | {error, term()}.
 post(URL, Body, Opts0) ->
-    HttpOpts = http_opts(Opts0),
-    ReqOpts = [{body_format, binary}, {sync, false}],
-    post(URL, Body, HttpOpts, ReqOpts).
+    maybe
+        {ok, Opts} ?= resolve_opts(Opts0),
+        HttpOpts = http_opts(Opts),
+        ReqOpts = [{body_format, binary}, {sync, false}],
+        post(URL, Body, HttpOpts, ReqOpts)
+    end.
 
 post(URL, Body, HttpOpts, ReqOpts) ->
     ContentType = "application/jose+json",
@@ -101,9 +143,4 @@ post(URL, Body, HttpOpts, ReqOpts) ->
     ).
 
 http_opts(Opts) ->
-    SSLOpts =
-        case maps:find(ssl, Opts) of
-            {ok, Custom} -> Custom;
-            error -> httpc:ssl_verify_host_options(true)
-        end,
-    maps:to_list(maps:without([ipfamily], maps:merge(?DEFAULT_OPTS, Opts#{ssl => SSLOpts}))).
+    maps:to_list(maps:without([ipfamily], Opts)).
