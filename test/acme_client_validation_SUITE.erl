@@ -24,6 +24,7 @@
 all() ->
     [
         t_https_trust,
+        t_keep_alive_trust,
         t_issuance_http_options,
         t_no_trust_store,
         t_default_trust_once,
@@ -72,6 +73,48 @@ t_https_trust(_Config) ->
             )
         end)
     end).
+
+-doc "Each issuance authenticates the peer when the directory supports HTTP keep-alive.".
+t_keep_alive_trust(Config) ->
+    Dir = proplists:get_value(priv_dir, Config),
+    ok = file:write_file(filename:join(Dir, "directory.json"), <<"{}">>),
+    {Cert, Key, CAs} = certificate(ec),
+    {_, _, DefaultCAs} = certificate(ec),
+    TLS = [{cert, Cert}, {key, {'ECPrivateKey', public_key:der_encode('ECPrivateKey', Key)}}],
+    {ok, Server} = inets:start(httpd, [
+        {server_name, "localhost"},
+        {bind_address, {127, 0, 0, 1}},
+        {port, 0},
+        {server_root, Dir},
+        {document_root, Dir},
+        {keep_alive, true},
+        {socket_type, {ssl, TLS}},
+        {mime_types, [{"json", "application/json"}]}
+    ]),
+    try
+        [{port, Port}] = httpd:info(Server, [port]),
+        URL = "https://localhost:" ++ integer_to_list(Port) ++ "/directory.json",
+        with_system_cacerts(fun() -> DefaultCAs end, fun() ->
+            lists:foreach(
+                fun(Version) ->
+                    Opts = #{ssl => [{cacerts, CAs}, {versions, [Version]}]},
+                    {ok, {{_, 200, _}, _, <<"{}">>}} = request(get, URL, Opts),
+                    Request = (issuance_request(URL))#{
+                        httpc_opts => #{ssl => [{versions, [Version]}]}
+                    },
+                    {error, #{reason := {failed_connect, Attempts}}} = acme_client_issuance:run(
+                        Request, 5000
+                    ),
+                    ?assertMatch(
+                        {inet, _, {tls_alert, {unknown_ca, _}}}, lists:keyfind(inet, 1, Attempts)
+                    )
+                end,
+                ['tlsv1.2', 'tlsv1.3']
+            )
+        end)
+    after
+        inets:stop(httpd, Server)
+    end.
 
 -doc "Issuance uses HTTP TLS options supplied by the caller.".
 t_issuance_http_options(_Config) ->
